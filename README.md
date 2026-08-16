@@ -1,0 +1,79 @@
+# OAuth 2.1 for `no_std` Rust
+
+`oauth-2-1` is an allocation-free protocol core for systems that may act as an
+OAuth client, an authorization server, or both. It targets bare-metal firmware
+and other constrained Rust environments without coupling protocol state to a
+specific MCU, runtime, transport, clock, or storage backend.
+
+The current milestone provides:
+
+- PKCE S256 creation and constant-time verification;
+- fixed-capacity authorization codes, client identifiers, grants, and tokens;
+- generic client and server state machines;
+- injected cryptographic entropy and clock traits;
+- separate client/server storage contracts; and
+- atomic, single-use authorization-code semantics.
+
+This is a protocol library, not a complete authorization product. User consent,
+HTTP/CoAP parsing, TLS, token signatures, scopes, refresh tokens, and hardware
+adapters are intentionally future layers.
+
+## Build and test
+
+The workspace pins Rust in `rust-toolchain.toml`.
+
+```sh
+cargo test --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+```
+
+The library itself is `#![no_std]` and forbids unsafe Rust. Integration tests run
+on the host with deterministic adapters; production entropy must come from a
+hardware TRNG.
+
+## Dependency policy
+
+All production dependencies disable default features:
+
+```toml
+[dependencies]
+base64ct = { version = "1.8.0", default-features = false }
+rand_core = { version = "0.6.4", default-features = false }
+sha2 = { version = "0.10.9", default-features = false }
+subtle = { version = "2.6.1", default-features = false }
+```
+
+## Architecture
+
+```text
+                       oauth-2-1 no_std core
+                 ┌────────────────────────────┐
+                 │ bounded domain values      │
+                 │ PKCE S256                  │
+                 │ expiry and replay policy   │
+                 └─────────────┬──────────────┘
+                               │
+                    ┌──────────┴──────────┐
+                    │                     │
+              Client<R,C,S>         Server<R,C,S>
+                    │                     │
+          ClientStorage + Clock   ServerStorage + Clock
+                    │                     │
+                    └──────── platform adapters ────────
+                       TRNG / flash / DB / transport
+```
+
+See [docs/architecture.md](docs/architecture.md) for contracts, state
+transitions, security invariants, and the platform-adapter roadmap.
+
+## Bare-metal integration
+
+Board crates should own `#![no_std]`, `#![no_main]`, the target runtime entry
+point, panic behavior, watchdog servicing, and peripheral initialization. Keeping
+those choices outside this library lets the same core compile for Cortex-M,
+RISC-V, Xtensa, and native gateway test harnesses.
+
+## License
+
+Licensed under either Apache-2.0 or MIT, at your option.

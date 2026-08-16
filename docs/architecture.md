@@ -1,0 +1,137 @@
+# Dual-Role Architecture
+
+## Purpose
+
+The library defines a shared, platform-agnostic core for two OAuth roles:
+
+- `Client` creates PKCE material and persists one active token session.
+- `Server` validates registrations, issues single-use authorization codes,
+  verifies PKCE, and persists issued token sessions.
+
+Both roles share domain and cryptographic code. They deliberately do not share a
+storage abstraction because their persistence and atomicity requirements differ.
+
+## Layer boundaries
+
+```text
+Application / consent / endpoint routing
+                   │
+Client or Server state machine             orchestration
+                   │
+PKCE + bounded domain values               protocol and policy
+                   │
+Clock / entropy / role storage traits      platform boundary
+                   │
+PAC, HAL, flash, EEPROM, secure element,
+database, embedded-io transport            deployment adapters
+```
+
+Transport does not belong in PKCE or domain values. Persistence does not parse
+wire requests. Board startup and interrupt ownership remain in a target-specific
+binary crate.
+
+## Fixed memory model
+
+The production crate has no `alloc` dependency and uses exact arrays:
+
+| Value | Capacity | Reason |
+|---|---:|---|
+| Authorization code | 16 bytes | 128 bits of RNG output |
+| PKCE verifier | 43 bytes | unpadded base64url of 32 bytes |
+| PKCE challenge | 43 bytes | unpadded base64url of SHA-256 |
+| Access token | 32 bytes | 256 bits of RNG output |
+| Client ID | 64 bytes maximum | bounded owned grant metadata |
+
+`ClientId` stores a byte array plus occupied length. Construction accepts only a
+non-empty UTF-8 string of 64 bytes or fewer, so later reads cannot expose unused
+capacity.
+
+These records are not DMA wire structures. A future DMA adapter must define its
+own `#[repr(C, align(N))]` buffers and serialize fields explicitly rather than
+assuming Rust domain layout is stable.
+
+## Client state
+
+```text
+Idle ── start_authorization(TRNG) ──> Verifier pending
+  ▲                                      │
+  └──── take_verifier() consumes it ─────┘
+
+token + TTL ── checked clock addition ──> ClientStorage::save_session
+```
+
+Starting a second authorization replaces and clears the previous verifier.
+Dropping the client clears a still-pending verifier. The returned verifier is
+owned by the caller, which must clear it after constructing the token request.
+
+## Server state
+
+Authorization:
+
+1. Require an exact registered client ID and redirect URI pair.
+2. Convert the client ID into bounded owned storage.
+3. Checked-add the 60-second authorization-code lifetime.
+4. Fill a 16-byte code from `CryptoRng` and persist its grant.
+
+Token exchange:
+
+1. Atomically fetch and remove the code through `consume_grant`.
+2. Reject the grant when `now >= expires_at`.
+3. Derive PKCE S256 and compare all challenge bytes in constant time.
+4. Checked-add the one-hour token lifetime.
+5. Fill a 32-byte token from `CryptoRng` and persist its session.
+
+Consumption occurs before validation. A failed, expired, or mismatched exchange
+therefore cannot replay the same code.
+
+## Adapter invariants
+
+### Entropy
+
+Production `RngCore + CryptoRng` implementations must read a healthy hardware
+TRNG or a cryptographically secure generator seeded from one. Deterministic RNGs
+are test-only. Adapters must propagate or fail closed on hardware health errors;
+they must never substitute timestamps, counters, device IDs, or fixed seeds.
+
+### Clock
+
+`Clock::now_seconds` must use one stable epoch and must not move backward during
+an active flow. Checked arithmetic prevents wrapped expiry values. A monotonic
+timer is sufficient when sessions do not need to survive reset; persistent
+sessions require a trusted epoch or equivalent reboot-safe expiry policy.
+
+### Client storage
+
+`save_session` replaces one bounded slot. Flash implementations should use an
+integrity marker and power-loss-safe two-phase update. Secrets should be kept in
+hardware-protected storage where available.
+
+### Server storage
+
+`consume_grant` must fetch and invalidate a code atomically. A critical section
+can protect a fixed in-memory table on a single MCU. Multi-core or external
+storage implementations require an atomic transaction or compare-and-delete.
+
+## Bare-metal composition
+
+A target crate, not this library, must provide:
+
+- `#![no_std]` and `#![no_main]`;
+- `#[cortex_m_rt::entry]` or the target-equivalent entry point;
+- an explicit panic handler such as `panic-halt` or `panic-rtt-target`;
+- PAC/HAL peripheral initialization in the vendor-required order;
+- safe interrupt sharing through atomics, `critical-section`, RTIC, or Embassy;
+- watchdog refresh points in long operations; and
+- an `embedded-io` or `embedded-io-async` transport adapter.
+
+No bare-metal entry point is included in the platform-agnostic library because a
+library cannot select the application's MCU, runtime, panic policy, or peripherals.
+
+## Roadmap
+
+1. Add one target-specific client adapter with TRNG, monotonic clock, and
+   power-loss-safe flash storage.
+2. Add bounded request/response wire types and `embedded-io-async` orchestration.
+3. Add server token protection and validation policy without exposing key bytes.
+4. Add a server backend suitable for the selected deployment; use SQL only when
+   relational lookup, auditing, or multi-writer atomicity requires it.
