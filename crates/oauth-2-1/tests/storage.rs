@@ -64,6 +64,28 @@ impl Storage for Memory {
     }
 }
 
+struct HugeCapacity;
+impl ReadStorage for HugeCapacity {
+    type Error = MemoryError;
+    // Inputs: ignored offset and destination. Outputs: deterministic device failure.
+    // Logic: should remain unreachable when offset arithmetic is validated first.
+    fn read(&mut self, _offset: u32, _bytes: &mut [u8]) -> Result<(), Self::Error> {
+        Err(MemoryError)
+    }
+    // Inputs: shared access. Outputs: maximum host capacity.
+    // Logic: models a device whose reported capacity does not constrain u32 addressing.
+    fn capacity(&self) -> usize {
+        usize::MAX
+    }
+}
+impl Storage for HugeCapacity {
+    // Inputs: ignored offset and bytes. Outputs: deterministic device failure.
+    // Logic: should remain unreachable when offset arithmetic is validated first.
+    fn write(&mut self, _offset: u32, _bytes: &[u8]) -> Result<(), Self::Error> {
+        Err(MemoryError)
+    }
+}
+
 #[test]
 fn persistent_slot_round_trips_and_replaces_a_session() {
     let memory = Memory::erased();
@@ -108,4 +130,10 @@ fn persistent_slot_treats_a_corrupted_record_as_absent() {
     slot.storage_mut().bytes[8] ^= 1;
 
     assert_eq!(slot.load_session(), Ok(None));
+}
+
+#[test]
+fn persistent_slot_rejects_an_unaddressable_second_record() {
+    let mut slot = PersistentSessionSlot::<_, { u32::MAX }>::new(HugeCapacity);
+    assert_eq!(slot.load_session(), Err(SessionSlotError::OutOfBounds));
 }

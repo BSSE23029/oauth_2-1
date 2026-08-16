@@ -94,10 +94,11 @@ where
     // Inputs: shared device access. Outputs: whether the configured region fits.
     // Logic: checked-adds the byte offset and compares the exclusive end to capacity.
     fn region_fits(&self) -> bool {
-        usize::try_from(OFFSET)
-            .ok()
-            .and_then(|start| start.checked_add(SESSION_REGION_SIZE))
-            .is_some_and(|end| end <= self.storage.capacity())
+        OFFSET.checked_add(RECORD_SIZE_U32).is_some()
+            && usize::try_from(OFFSET)
+                .ok()
+                .and_then(|start| start.checked_add(SESSION_REGION_SIZE))
+                .is_some_and(|end| end <= self.storage.capacity())
     }
 }
 
