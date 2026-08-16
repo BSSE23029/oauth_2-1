@@ -11,8 +11,10 @@ mod client;
 mod consent;
 mod domain;
 mod flow;
+mod http;
 mod message;
 mod pkce;
+mod refresh;
 mod scope;
 mod server;
 mod storage;
@@ -31,11 +33,16 @@ pub use flow::{
     begin_client_authorization, continue_client_authorization, finish_client_authorization,
     serve_authorization, serve_token, ClientFlowError, ProtocolStatus, ServerFlowError,
 };
+pub use http::{
+    decode_form_value, validate_http_endpoint, ChannelSecurity, FormError, HttpEndpoint, HttpError,
+    HttpMethod, SecureTransport, APPLICATION_FORM_URLENCODED,
+};
 pub use message::{
     decode_authorization, decode_token_request, encode_authorization, encode_token_request,
     AuthorizationMessage, MessageError, TokenRequestMessage, MAX_MESSAGE_SIZE,
 };
 pub use pkce::PkceEngine;
+pub use refresh::{FixedRefreshTokens, RefreshError, RefreshFamilyId, RefreshGrant, RefreshToken};
 pub use scope::{ScopeError, ScopeSet, MAX_SCOPE_LEN};
 pub use server::{Server, ServerError, ACCESS_TOKEN_TTL_SECONDS, AUTHORIZATION_CODE_TTL_SECONDS};
 pub use storage::{PersistentSessionSlot, SessionSlotError, SESSION_REGION_SIZE};
