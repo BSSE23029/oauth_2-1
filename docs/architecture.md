@@ -14,9 +14,11 @@ storage abstraction because their persistence and atomicity requirements differ.
 ## Layer boundaries
 
 ```text
-Application / consent / endpoint routing
+Application / endpoint routing / consent UX
                    │
 Client or Server state machine             orchestration
+                   │
+HTTP policy / scopes / refresh rotation    standards profile
                    │
 PKCE + bounded domain values               protocol and policy
                    │
@@ -41,7 +43,10 @@ The production crate has no `alloc` dependency and uses exact arrays:
 | PKCE verifier | 43 bytes | unpadded base64url of 32 bytes |
 | PKCE challenge | 43 bytes | unpadded base64url of SHA-256 |
 | Access token | 32 bytes | 256 bits of RNG output |
+| Refresh token | 32 bytes | 256 bits of RNG output |
+| Refresh family ID | 16 bytes | lineage replay boundary |
 | Client ID | 64 bytes maximum | bounded owned grant metadata |
+| Scope string | 128 bytes maximum | bounded case-sensitive tokens |
 
 `ClientId` stores a byte array plus occupied length. Construction accepts only a
 non-empty UTF-8 string of 64 bytes or fewer, so later reads cannot expose unused
@@ -113,6 +118,30 @@ peer authentication, confidentiality, and integrity through `embedded-tls` or an
 equivalent hardware-backed secure channel. Bearer tokens and verifiers must never
 be sent over unprotected TCP, UART, or radio links.
 
+## Standards-facing HTTP boundary
+
+`validate_http_endpoint` requires a `SecureTransport` adapter to report an
+authenticated, confidential channel. Token and revocation endpoints additionally
+require POST and `application/x-www-form-urlencoded`. `decode_form_value` scans a
+complete bounded body, rejects duplicates, validates percent escapes, and decodes
+one selected value into caller-owned storage.
+
+This boundary does not parse request lines, headers, chunked bodies, or TLS
+records. A deployment supplies a bounded HTTP parser and audited TLS engine, then
+passes validated metadata and a complete form body to the core.
+
+## Scopes, consent, and refresh rotation
+
+`ScopeSet` stores at most 128 ASCII bytes with one space between case-sensitive
+tokens. `evaluate_consent` accepts only a subset of the original request, so a UI
+or headless policy cannot escalate permissions accidentally.
+
+`FixedRefreshTokens<RECORDS>` binds a family to one client, scope set, and absolute
+expiry. Rotation marks the presented token used and creates one successor. Replay
+marks every retained family record revoked. Used ancestors cannot be discarded
+before family expiry without losing replay detection, so record exhaustion is an
+explicit typed outcome rather than an allocation path.
+
 ## Adapter invariants
 
 ### Entropy
@@ -164,14 +193,16 @@ A target crate, not this library, must provide:
 - watchdog refresh points in long operations; and
 - an `embedded-io` or `embedded-io-async` transport adapter.
 
-No bare-metal entry point is included in the platform-agnostic library because a
-library cannot select the application's MCU, runtime, panic policy, or peripherals.
+`OAuthApplication` is the shared caller-facing ownership root. Architecture entry
+crates construct it after PAC/HAL initialization. No reset entry point is included
+in the platform-agnostic library because a library cannot select the application's
+MCU, runtime, panic policy, vector table, or peripherals.
 
-## Roadmap
+## Remaining deployment work
 
-1. Add one target-specific client adapter with TRNG, monotonic clock, and
-   power-loss-safe flash storage.
-2. Add bounded request/response wire types and `embedded-io-async` orchestration.
-3. Add server token protection and validation policy without exposing key bytes.
-4. Add durable server storage only for deployments requiring reboot persistence,
-   relational lookup, auditing, or multi-writer atomicity.
+1. Select a board and implement its healthy TRNG, monotonic/trusted clock,
+   watchdog, and protected storage adapters.
+2. Bind a bounded HTTP parser and TLS engine to `SecureTransport`.
+3. Implement consent display/input behavior or an audited headless policy.
+4. Use durable transactional server and refresh storage when reset survival or
+   multiple writers are required.

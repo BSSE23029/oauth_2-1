@@ -15,11 +15,18 @@ The current milestone provides:
 - separate client/server storage contracts;
 - atomic, single-use authorization-code semantics;
 - fragmented `embedded-io-async` framing and dual-role orchestration.
-- const-generic RAM server storage and constant-time resource-token lookup.
+- const-generic RAM server storage and constant-time resource-token lookup;
+- bounded, case-sensitive OAuth scopes and a consent-policy boundary;
+- allocation-free form decoding plus HTTP endpoint/TLS-channel policy;
+- refresh-token rotation with family replay revocation; and
+- an `OAuthApplication` composition wrapper for thin target entry crates.
 
-This is a protocol library, not a complete authorization product. User consent,
-HTTP/CoAP parsing, TLS, token signatures, scopes, refresh tokens, and hardware
-adapters are intentionally future layers.
+This is a protocol library, not a complete authorization product. It does not
+implement HTTP message framing, TCP/IP, certificate validation, a TLS record
+engine, token signatures, user-interface drivers, or MCU peripherals. Those
+remain explicit adapters; the core validates the security property reported by
+the transport before accepting authorization, token, or revocation endpoint
+metadata.
 
 `FixedServerStorage<CLIENTS, GRANTS, TOKENS>` is the default heap-free server
 backend. Each budget is independent and enforced at its first rejected boundary.
@@ -29,6 +36,11 @@ Deployments needing durability or concurrent writers can implement the same
 The framed transport carries bearer credentials and must run inside an
 authenticated, confidential channel such as `embedded-tls`; raw UART/TCP usage
 without equivalent protection is not secure.
+
+`FixedRefreshTokens<RECORDS>` rotates single-use refresh tokens and retains used
+ancestors until the family expiry. Replaying an ancestor revokes its complete
+family. The record count must therefore budget the maximum number of outstanding
+families plus every permitted rotation lineage.
 
 ## Build and test
 
@@ -67,7 +79,8 @@ subtle = { version = "2.6.1", default-features = false }
                  ┌────────────────────────────┐
                  │ bounded domain values      │
                  │ PKCE S256                  │
-                 │ expiry and replay policy   │
+                 │ scopes + consent policy    │
+                 │ expiry + refresh replay    │
                  └─────────────┬──────────────┘
                                │
                     ┌──────────┴──────────┐
@@ -81,7 +94,10 @@ subtle = { version = "2.6.1", default-features = false }
 ```
 
 See [docs/architecture.md](docs/architecture.md) for contracts, state
-transitions, security invariants, and the platform-adapter roadmap.
+transitions, and security invariants. See
+[docs/standards-profile.md](docs/standards-profile.md) for the HTTP/TLS profile
+and [docs/bare-metal-integration.md](docs/bare-metal-integration.md) for target
+composition.
 
 ## Bare-metal integration
 
@@ -89,6 +105,10 @@ Board crates should own `#![no_std]`, `#![no_main]`, the target runtime entry
 point, panic behavior, watchdog servicing, and peripheral initialization. Keeping
 those choices outside this library lets the same core compile for Cortex-M,
 RISC-V, Xtensa, and native gateway test harnesses.
+
+Construct `OAuthApplication` once after peripheral initialization. It owns the
+`Client`, `Server`, consent adapter, and fixed refresh-token table; the runtime loop owns
+watchdog refresh, network polling, and interrupt-safe sharing.
 
 ## License
 

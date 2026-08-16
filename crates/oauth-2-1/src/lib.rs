@@ -6,6 +6,7 @@
 //! This crate owns protocol state and policy while clocks, entropy, persistence,
 //! consent, and transport remain platform concerns supplied by the application.
 
+mod application;
 mod backend;
 mod client;
 mod consent;
@@ -21,6 +22,7 @@ mod storage;
 mod traits;
 mod wire;
 
+pub use application::OAuthApplication;
 pub use backend::{FixedServerStorage, FixedStorageError};
 pub use client::{AuthorizationStart, Client, ClientError};
 pub use consent::{evaluate_consent, ConsentDecision, ConsentError, ConsentPolicy};
