@@ -102,9 +102,11 @@ sessions require a trusted epoch or equivalent reboot-safe expiry policy.
 
 ### Client storage
 
-`save_session` replaces one bounded slot. Flash implementations should use an
-integrity marker and power-loss-safe two-phase update. Secrets should be kept in
-hardware-protected storage where available.
+`PersistentSessionSlot` provides a 112-byte, two-record adapter over
+`embedded_storage::Storage`. It alternates records and writes a commit marker
+last, preserving the previous valid session if replacement is interrupted. Its
+checksum detects accidental corruption but provides no authenticity or secrecy.
+Secrets should be kept in hardware-protected storage where available.
 
 ### Server storage
 

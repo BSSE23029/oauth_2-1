@@ -36,7 +36,7 @@ impl ClientStorage for Slot {
     fn save_session(&mut self, _session: Session) -> Result<(), Self::Error> {
         Ok(())
     }
-    fn load_session(&self) -> Result<Option<Session>, Self::Error> {
+    fn load_session(&mut self) -> Result<Option<Session>, Self::Error> {
         Ok(None)
     }
 }

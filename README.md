@@ -39,6 +39,7 @@ All production dependencies disable default features:
 ```toml
 [dependencies]
 base64ct = { version = "1.8.0", default-features = false }
+embedded-storage = { version = "0.3.1", default-features = false }
 rand_core = { version = "0.6.4", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 subtle = { version = "2.6.1", default-features = false }

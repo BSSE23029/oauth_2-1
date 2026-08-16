@@ -85,12 +85,13 @@ where
             .map_err(ClientError::Storage)
     }
 
-    /// Inputs: shared client access. Outputs: active session, absence, or backend error.
+    /// Inputs: exclusive client access because embedded storage reads may mutate bus state.
+    /// Outputs: active session, absence, or backend error.
     /// Logic: delegates one bounded read without applying expiry policy.
     ///
     /// # Errors
     /// Returns the storage adapter's error unchanged when the slot cannot be read.
-    pub fn session(&self) -> Result<Option<Session>, S::Error> {
+    pub fn session(&mut self) -> Result<Option<Session>, S::Error> {
         self.storage.load_session()
     }
 

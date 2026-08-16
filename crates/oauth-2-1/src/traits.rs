@@ -26,13 +26,13 @@ pub trait ClientStorage {
     /// Returns an implementation-defined, stable backend error when persistence fails.
     fn save_session(&mut self, session: Session) -> Result<(), Self::Error>;
 
-    /// Inputs: shared backend access.
+    /// Inputs: exclusive backend access because embedded devices may mutate bus state while reading.
     /// Outputs: the active session, absence, or a stable backend error.
     /// Logic: reads exactly one bounded slot without changing it.
     ///
     /// # Errors
     /// Returns an implementation-defined, stable backend error when reading fails.
-    fn load_session(&self) -> Result<Option<Session>, Self::Error>;
+    fn load_session(&mut self) -> Result<Option<Session>, Self::Error>;
 }
 
 /// Persistence and registration policy required by an authorization server.

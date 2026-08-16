@@ -10,6 +10,7 @@ mod client;
 mod domain;
 mod pkce;
 mod server;
+mod storage;
 mod traits;
 
 pub use client::{Client, ClientError};
@@ -19,4 +20,5 @@ pub use domain::{
 };
 pub use pkce::PkceEngine;
 pub use server::{Server, ServerError};
+pub use storage::{PersistentSessionSlot, SessionSlotError, SESSION_REGION_SIZE};
 pub use traits::{ClientStorage, Clock, ServerStorage};

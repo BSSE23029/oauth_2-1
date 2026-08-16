@@ -56,7 +56,7 @@ impl ClientStorage for ClientSlot {
         Ok(())
     }
 
-    fn load_session(&self) -> Result<Option<Session>, Self::Error> {
+    fn load_session(&mut self) -> Result<Option<Session>, Self::Error> {
         Ok(self.0)
     }
 }
