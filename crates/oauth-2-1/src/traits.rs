@@ -4,7 +4,7 @@
 //! preserve atomic single-use grant consumption. Transport and SQL APIs do not
 //! leak into the protocol core.
 
-use crate::{AuthorizationCode, AuthorizationGrant, Session};
+use crate::{AuthorizationCode, AuthorizationGrant, Session, Token, TokenRecord};
 
 /// Monotonic or wall-clock seconds used solely for protocol expiry decisions.
 pub trait Clock {
@@ -50,7 +50,7 @@ pub trait ServerStorage {
     ///
     /// # Errors
     /// Returns an implementation-defined, stable backend error when persistence fails.
-    fn store_grant(&mut self, grant: AuthorizationGrant) -> Result<(), Self::Error>;
+    fn store_grant(&mut self, grant: AuthorizationGrant, now: u64) -> Result<(), Self::Error>;
 
     /// Inputs: exclusive backend access and an exact 16-byte code.
     /// Outputs: the removed grant, absence, or a backend error.
@@ -63,11 +63,27 @@ pub trait ServerStorage {
         code: &AuthorizationCode,
     ) -> Result<Option<AuthorizationGrant>, Self::Error>;
 
-    /// Inputs: exclusive backend access and one token session.
+    /// Inputs: exclusive backend access, one token record, and current epoch seconds.
     /// Outputs: durable success or a backend error.
     /// Logic: stores only bounded metadata; authorization indexing is backend policy.
     ///
     /// # Errors
     /// Returns an implementation-defined, stable backend error when persistence fails.
-    fn store_token(&mut self, session: Session) -> Result<(), Self::Error>;
+    fn store_token(&mut self, token: TokenRecord, now: u64) -> Result<(), Self::Error>;
+
+    /// Inputs: exclusive backend access, exact token bytes, and current epoch seconds.
+    /// Outputs: validity at `now` or a stable backend error.
+    /// Logic: compares sensitive bytes in constant time and treats `now >= expires_at` as expired.
+    ///
+    /// # Errors
+    /// Returns an implementation-defined backend error when validation cannot complete.
+    fn is_token_valid(&mut self, token: &Token, now: u64) -> Result<bool, Self::Error>;
+
+    /// Inputs: exclusive backend access and exact token bytes.
+    /// Outputs: whether a matching token was removed, or a stable backend error.
+    /// Logic: compares sensitive bytes in constant time and removes at most one record.
+    ///
+    /// # Errors
+    /// Returns an implementation-defined backend error when revocation cannot complete.
+    fn revoke_token(&mut self, token: &Token) -> Result<bool, Self::Error>;
 }

@@ -20,7 +20,7 @@ use crate::{
 
 /// Maximum payload capacity required by any currently defined message.
 pub const MAX_MESSAGE_SIZE: usize = 2 + MAX_CLIENT_ID_LEN + MAX_REDIRECT_URI_LEN + 43 + 16;
-const TOKEN_REQUEST_SIZE: usize = 16 + 43;
+const TOKEN_REQUEST_FIXED_SIZE: usize = 1 + 16 + 43;
 
 /// Stable validation failures for OAuth payloads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,11 +93,19 @@ impl AuthorizationMessage {
 /// Owned token-exchange request decoded from an untrusted frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenRequestMessage {
+    client_id: ClientId,
     code: AuthorizationCode,
     verifier: PkceVerifier,
 }
 
 impl TokenRequestMessage {
+    /// Inputs: shared decoded-message access. Outputs: exact client identifier.
+    /// Logic: returns a validated UTF-8 view used for code ownership binding.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        self.client_id.as_str()
+    }
+
     /// Inputs: shared decoded-message access. Outputs: exact authorization code.
     /// Logic: returns a borrow of the fixed array.
     #[must_use]
@@ -185,26 +193,34 @@ pub fn decode_authorization(
     })
 }
 
-/// Inputs: exact authorization code and PKCE verifier arrays.
+/// Inputs: client identifier plus exact authorization code and PKCE verifier arrays.
 /// Outputs: a bounded token-request frame.
 /// Logic: serializes the code followed immediately by the verifier.
 ///
 /// # Errors
 /// Returns `PayloadTooLarge` only if future framing capacity changes incompatibly.
 pub fn encode_token_request(
+    client_id: &str,
     code: &AuthorizationCode,
     verifier: &PkceVerifier,
 ) -> Result<Frame<MAX_MESSAGE_SIZE>, MessageError> {
-    let mut payload = [0_u8; TOKEN_REQUEST_SIZE];
-    payload[..16].copy_from_slice(code);
-    payload[16..].copy_from_slice(verifier);
-    Frame::new(WireKind::TokenRequest, &payload).map_err(|_| MessageError::PayloadTooLarge)
+    let client_id = ClientId::new(client_id).ok_or(MessageError::InvalidClientId)?;
+    let client = client_id.as_str().as_bytes();
+    let mut payload = [0_u8; 1 + MAX_CLIENT_ID_LEN + 16 + 43];
+    payload[0] = u8::try_from(client.len()).map_err(|_| MessageError::InvalidClientId)?;
+    let code_start = 1 + client.len();
+    let verifier_start = code_start + 16;
+    payload[1..code_start].copy_from_slice(client);
+    payload[code_start..verifier_start].copy_from_slice(code);
+    payload[verifier_start..verifier_start + 43].copy_from_slice(verifier);
+    Frame::new(WireKind::TokenRequest, &payload[..verifier_start + 43])
+        .map_err(|_| MessageError::PayloadTooLarge)
 }
 
 /// Inputs: a validated frame with `MAX_MESSAGE_SIZE` capacity.
 ///
 /// Outputs: exact owned code/verifier values or stable malformed-input details.
-/// Logic: requires token kind and exactly 59 payload bytes before copying.
+/// Logic: validates kind, derived length, client ID, and exact code/verifier bytes.
 ///
 /// # Errors
 /// Returns wrong-kind, truncation, or trailing-byte errors.
@@ -212,16 +228,29 @@ pub fn decode_token_request(
     frame: &Frame<MAX_MESSAGE_SIZE>,
 ) -> Result<TokenRequestMessage, MessageError> {
     require_kind(frame, WireKind::TokenRequest)?;
-    match frame.payload().len().cmp(&TOKEN_REQUEST_SIZE) {
+    let Some(client_len) = frame.payload().first().copied().map(usize::from) else {
+        return Err(MessageError::Truncated);
+    };
+    let expected = TOKEN_REQUEST_FIXED_SIZE + client_len;
+    match frame.payload().len().cmp(&expected) {
         core::cmp::Ordering::Less => return Err(MessageError::Truncated),
         core::cmp::Ordering::Greater => return Err(MessageError::TrailingBytes),
         core::cmp::Ordering::Equal => {}
     }
+    let code_start = 1 + client_len;
+    let verifier_start = code_start + 16;
+    let client_text = core::str::from_utf8(&frame.payload()[1..code_start])
+        .map_err(|_| MessageError::InvalidUtf8)?;
+    let client_id = ClientId::new(client_text).ok_or(MessageError::InvalidClientId)?;
     let mut code = [0_u8; 16];
-    code.copy_from_slice(&frame.payload()[..16]);
+    code.copy_from_slice(&frame.payload()[code_start..verifier_start]);
     let mut verifier = [0_u8; 43];
-    verifier.copy_from_slice(&frame.payload()[16..]);
-    Ok(TokenRequestMessage { code, verifier })
+    verifier.copy_from_slice(&frame.payload()[verifier_start..]);
+    Ok(TokenRequestMessage {
+        client_id,
+        code,
+        verifier,
+    })
 }
 
 // Inputs: frame and required kind. Outputs: unit or exact expected/actual kinds.

@@ -52,7 +52,9 @@ pub(super) fn decode_response<const N: usize, E, S>(
 // Logic: collapses storage details while preserving actionable protocol categories.
 pub(super) const fn server_status<E>(error: &ServerError<E>) -> ProtocolStatus {
     match error {
-        ServerError::InvalidClient | ServerError::ClientIdTooLong => ProtocolStatus::InvalidClient,
+        ServerError::InvalidClient | ServerError::ClientMismatch | ServerError::ClientIdTooLong => {
+            ProtocolStatus::InvalidClient
+        }
         ServerError::InvalidCode => ProtocolStatus::InvalidCode,
         ServerError::ExpiredCode => ProtocolStatus::ExpiredCode,
         ServerError::PkceMismatch => ProtocolStatus::PkceMismatch,

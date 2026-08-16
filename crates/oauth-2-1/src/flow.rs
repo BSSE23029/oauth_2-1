@@ -139,7 +139,8 @@ where
         .verify_state_and_take_verifier(&state)
         .ok_or(ClientFlowError::StateMismatch)?;
     state.fill(0);
-    let request = encode_token_request(&code, &verifier).map_err(ClientFlowError::Message)?;
+    let request = encode_token_request(client.client_id(), &code, &verifier)
+        .map_err(ClientFlowError::Message)?;
     verifier.fill(0);
     write_frame(io, &request)
         .await
@@ -264,7 +265,7 @@ where
             return Err(ServerFlowError::Message(error));
         }
     };
-    match server.exchange_code(message.code(), message.verifier()) {
+    match server.exchange_code(message.client_id(), message.code(), message.verifier()) {
         Ok(token) => {
             send_response(io, WireKind::TokenResponse, ProtocolStatus::Success, &token).await
         }

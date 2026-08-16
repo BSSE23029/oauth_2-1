@@ -6,6 +6,7 @@
 //! This crate owns protocol state and policy while clocks, entropy, persistence,
 //! consent, and transport remain platform concerns supplied by the application.
 
+mod backend;
 mod client;
 mod domain;
 mod flow;
@@ -16,10 +17,11 @@ mod storage;
 mod traits;
 mod wire;
 
+pub use backend::{FixedServerStorage, FixedStorageError};
 pub use client::{AuthorizationStart, Client, ClientError};
 pub use domain::{
     AuthorizationCode, AuthorizationGrant, AuthorizationRequest, AuthorizationState, ClientId,
-    PkceChallenge, PkceVerifier, RedirectUri, Session, Token, MAX_CLIENT_ID_LEN,
+    PkceChallenge, PkceVerifier, RedirectUri, Session, Token, TokenRecord, MAX_CLIENT_ID_LEN,
     MAX_REDIRECT_URI_LEN,
 };
 pub use flow::{

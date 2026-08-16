@@ -1,5 +1,5 @@
 use oauth_2_1::{
-    AuthorizationRequest, Client, ClientStorage, Clock, Server, ServerStorage, Session,
+    AuthorizationRequest, Client, ClientStorage, Clock, Server, ServerStorage, Session, TokenRecord,
 };
 use rand_core::{CryptoRng, Error as RngError, RngCore};
 
@@ -74,7 +74,11 @@ impl ServerStorage for ServerSlots {
         client_id == CLIENT_ID && redirect_uri == REDIRECT_URI
     }
 
-    fn store_grant(&mut self, grant: oauth_2_1::AuthorizationGrant) -> Result<(), Self::Error> {
+    fn store_grant(
+        &mut self,
+        grant: oauth_2_1::AuthorizationGrant,
+        _now: u64,
+    ) -> Result<(), Self::Error> {
         self.code = Some(grant);
         Ok(())
     }
@@ -90,9 +94,22 @@ impl ServerStorage for ServerSlots {
         }
     }
 
-    fn store_token(&mut self, session: Session) -> Result<(), Self::Error> {
-        self.token = Some(session);
+    fn store_token(&mut self, token: TokenRecord, _now: u64) -> Result<(), Self::Error> {
+        self.token = Some(token.session());
         Ok(())
+    }
+
+    fn is_token_valid(&mut self, token: &[u8; 32], now: u64) -> Result<bool, Self::Error> {
+        Ok(self
+            .token
+            .is_some_and(|session| session.token() == token && now < session.expires_at()))
+    }
+    fn revoke_token(&mut self, token: &[u8; 32]) -> Result<bool, Self::Error> {
+        let matches = self.token.is_some_and(|session| session.token() == token);
+        if matches {
+            self.token = None;
+        }
+        Ok(matches)
     }
 }
 
@@ -112,8 +129,12 @@ fn client_and_server_complete_a_heap_free_pkce_handshake() {
     let code = server.authorize(request).expect("registered client");
     let verifier = client.take_verifier().expect("pending verifier");
     let token = server
-        .exchange_code(&code, &verifier)
+        .exchange_code(CLIENT_ID, &code, &verifier)
         .expect("matching verifier");
+    assert!(server.validate_token(&token).unwrap());
+    assert!(!server.validate_token(&[0xff; 32]).unwrap());
+    assert!(server.revoke_token(&token).unwrap());
+    assert!(!server.validate_token(&token).unwrap());
     client
         .complete_authorization(token, 3_600)
         .expect("session persisted");

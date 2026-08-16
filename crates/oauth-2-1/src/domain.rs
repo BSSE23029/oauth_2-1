@@ -184,6 +184,35 @@ pub struct Session {
     expires_at: u64,
 }
 
+/// Server-side token metadata retaining the client that owns a session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TokenRecord {
+    session: Session,
+    client_id: ClientId,
+}
+
+impl TokenRecord {
+    /// Inputs: an issued session and validated owning client identifier.
+    /// Outputs: one fixed-size server token record.
+    /// Logic: preserves ownership metadata for later resource policy.
+    #[must_use]
+    pub const fn new(session: Session, client_id: ClientId) -> Self {
+        Self { session, client_id }
+    }
+
+    /// Inputs: shared record access. Outputs: exact session. Logic: returns a copy.
+    #[must_use]
+    pub const fn session(&self) -> Session {
+        self.session
+    }
+
+    /// Inputs: shared record access. Outputs: owning client ID. Logic: returns a copy.
+    #[must_use]
+    pub const fn client_id(&self) -> ClientId {
+        self.client_id
+    }
+}
+
 impl Session {
     /// Inputs: an opaque token and absolute expiry seconds.
     /// Outputs: a fixed-size session. Logic: preserves values without interpretation.

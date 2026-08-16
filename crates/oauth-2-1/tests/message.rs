@@ -45,8 +45,9 @@ fn authorization_message_rejects_first_over_limit_and_malformed_payload() {
 fn token_request_round_trips_and_rejects_the_wrong_kind() {
     let (verifier, _) = PkceEngine::create(&[3; 32]);
     let code = [7; 16];
-    let frame = encode_token_request(&code, &verifier).unwrap();
+    let frame = encode_token_request("client", &code, &verifier).unwrap();
     let decoded = decode_token_request(&frame).unwrap();
+    assert_eq!(decoded.client_id(), "client");
     assert_eq!(decoded.code(), &code);
     assert_eq!(decoded.verifier(), &verifier);
 

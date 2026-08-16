@@ -78,9 +78,10 @@ Token exchange:
 
 1. Atomically fetch and remove the code through `consume_grant`.
 2. Reject the grant when `now >= expires_at`.
-3. Derive PKCE S256 and compare all challenge bytes in constant time.
-4. Checked-add the one-hour token lifetime.
-5. Fill a 32-byte token from `CryptoRng` and persist its session.
+3. Require the token-request client ID to match the grant owner.
+4. Derive PKCE S256 and compare all challenge bytes in constant time.
+5. Checked-add the one-hour token lifetime.
+6. Fill a 32-byte token from `CryptoRng` and persist its session.
 
 Consumption occurs before validation. A failed, expired, or mismatched exchange
 therefore cannot replay the same code.
@@ -103,8 +104,14 @@ stream. Frame payload capacity is overwritten when a frame is dropped.
 
 The authorization request carries bounded client/redirect strings, PKCE
 challenge, and 128-bit state. A successful authorization response echoes state
-beside the code. Token requests carry exact code/verifier arrays. Responses expose
-only stable status categories; local storage errors never cross the wire.
+beside the code. Token requests carry a bounded client ID and exact code/verifier
+arrays. Responses expose only stable status categories; local storage errors never
+cross the wire.
+
+Frames provide bounds, not channel security. Production transports must provide
+peer authentication, confidentiality, and integrity through `embedded-tls` or an
+equivalent hardware-backed secure channel. Bearer tokens and verifiers must never
+be sent over unprotected TCP, UART, or radio links.
 
 ## Adapter invariants
 
@@ -136,6 +143,15 @@ Secrets should be kept in hardware-protected storage where available.
 can protect a fixed in-memory table on a single MCU. Multi-core or external
 storage implementations require an atomic transaction or compare-and-delete.
 
+`FixedServerStorage<CLIENTS, GRANTS, TOKENS>` provides independent compile-time
+budgets for registered client/redirect pairs, pending grants, and active tokens.
+It reuses expired grant/token slots, rejects random-value collisions, consumes
+codes once, and compares code/token bytes with constant-time primitives. Resource
+servers call `Server::validate_token`; a token is expired when
+`now >= expires_at`. The backend retains the owning client ID for future scope or
+audience policy without placing those policies in storage. `Server::revoke_token`
+removes a matching token idempotently through the same constant-time lookup rule.
+
 ## Bare-metal composition
 
 A target crate, not this library, must provide:
@@ -157,5 +173,5 @@ library cannot select the application's MCU, runtime, panic policy, or periphera
    power-loss-safe flash storage.
 2. Add bounded request/response wire types and `embedded-io-async` orchestration.
 3. Add server token protection and validation policy without exposing key bytes.
-4. Add a server backend suitable for the selected deployment; use SQL only when
-   relational lookup, auditing, or multi-writer atomicity requires it.
+4. Add durable server storage only for deployments requiring reboot persistence,
+   relational lookup, auditing, or multi-writer atomicity.

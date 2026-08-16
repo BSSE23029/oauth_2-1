@@ -7,7 +7,7 @@ use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
 use oauth_2_1::{
     begin_client_authorization, continue_client_authorization, finish_client_authorization,
     serve_authorization, serve_token, AuthorizationGrant, Client, ClientFlowError, ClientStorage,
-    Clock, ProtocolStatus, Server, ServerError, ServerStorage, Session,
+    Clock, ProtocolStatus, Server, ServerError, ServerStorage, Session, TokenRecord,
 };
 use rand_core::{CryptoRng, Error as RngError, RngCore};
 
@@ -73,7 +73,7 @@ impl ServerStorage for ServerSlots {
     fn validate_client(&self, client_id: &str, redirect_uri: &str) -> bool {
         client_id == CLIENT_ID && redirect_uri == REDIRECT
     }
-    fn store_grant(&mut self, grant: AuthorizationGrant) -> Result<(), Self::Error> {
+    fn store_grant(&mut self, grant: AuthorizationGrant, _now: u64) -> Result<(), Self::Error> {
         self.grant = Some(grant);
         Ok(())
     }
@@ -93,9 +93,21 @@ impl ServerStorage for ServerSlots {
             },
         )
     }
-    fn store_token(&mut self, session: Session) -> Result<(), Self::Error> {
-        self.token = Some(session);
+    fn store_token(&mut self, token: TokenRecord, _now: u64) -> Result<(), Self::Error> {
+        self.token = Some(token.session());
         Ok(())
+    }
+    fn is_token_valid(&mut self, token: &[u8; 32], now: u64) -> Result<bool, Self::Error> {
+        Ok(self
+            .token
+            .is_some_and(|session| session.token() == token && now < session.expires_at()))
+    }
+    fn revoke_token(&mut self, token: &[u8; 32]) -> Result<bool, Self::Error> {
+        let matches = self.token.is_some_and(|session| session.token() == token);
+        if matches {
+            self.token = None;
+        }
+        Ok(matches)
     }
 }
 

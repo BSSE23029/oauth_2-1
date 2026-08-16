@@ -12,13 +12,23 @@ The current milestone provides:
 - fixed-capacity authorization codes, client identifiers, grants, and tokens;
 - generic client and server state machines;
 - injected cryptographic entropy and clock traits;
-- separate client/server storage contracts; and
-- atomic, single-use authorization-code semantics.
+- separate client/server storage contracts;
+- atomic, single-use authorization-code semantics;
 - fragmented `embedded-io-async` framing and dual-role orchestration.
+- const-generic RAM server storage and constant-time resource-token lookup.
 
 This is a protocol library, not a complete authorization product. User consent,
 HTTP/CoAP parsing, TLS, token signatures, scopes, refresh tokens, and hardware
 adapters are intentionally future layers.
+
+`FixedServerStorage<CLIENTS, GRANTS, TOKENS>` is the default heap-free server
+backend. Each budget is independent and enforced at its first rejected boundary.
+Deployments needing durability or concurrent writers can implement the same
+`ServerStorage` contract with transactional flash or a database.
+
+The framed transport carries bearer credentials and must run inside an
+authenticated, confidential channel such as `embedded-tls`; raw UART/TCP usage
+without equivalent protection is not secure.
 
 ## Build and test
 
@@ -28,6 +38,8 @@ The workspace pins Rust in `rust-toolchain.toml`.
 cargo test --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+cargo check -p oauth-2-1 --lib --target thumbv7em-none-eabihf
+cargo check -p oauth-2-1 --lib --target riscv32imac-unknown-none-elf
 ```
 
 The library itself is `#![no_std]` and forbids unsafe Rust. Integration tests run
