@@ -76,4 +76,4 @@ RISC-V, Xtensa, and native gateway test harnesses.
 
 ## License
 
-Licensed under either Apache-2.0 or MIT, at your option.
+Licensed under MIT.
