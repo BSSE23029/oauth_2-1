@@ -11,12 +11,15 @@ use crate::{
     PkceVerifier, ServerStorage, Session, Token,
 };
 
-const CODE_TTL_SECONDS: u64 = 60;
-const TOKEN_TTL_SECONDS: u64 = 3_600;
+/// Authorization-code lifetime in seconds, with expiry exclusive at the endpoint.
+pub const AUTHORIZATION_CODE_TTL_SECONDS: u64 = 60;
+/// Access-token lifetime in seconds used by both role orchestrators.
+pub const ACCESS_TOKEN_TTL_SECONDS: u64 = 3_600;
 
 /// Stable protocol categories plus the storage adapter's native error.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ServerError<E> {
+    Entropy,
     InvalidClient,
     ClientIdTooLong,
     InvalidCode,
@@ -71,10 +74,12 @@ where
         let expires_at = self
             .clock
             .now_seconds()
-            .checked_add(CODE_TTL_SECONDS)
+            .checked_add(AUTHORIZATION_CODE_TTL_SECONDS)
             .ok_or(ServerError::ClockOverflow)?;
         let mut code = [0_u8; 16];
-        self.rng.fill_bytes(&mut code);
+        self.rng
+            .try_fill_bytes(&mut code)
+            .map_err(|_| ServerError::Entropy)?;
         self.storage
             .store_grant(AuthorizationGrant::new(
                 code,
@@ -110,10 +115,12 @@ where
             return Err(ServerError::PkceMismatch);
         }
         let expires_at = now
-            .checked_add(TOKEN_TTL_SECONDS)
+            .checked_add(ACCESS_TOKEN_TTL_SECONDS)
             .ok_or(ServerError::ClockOverflow)?;
         let mut token = [0_u8; 32];
-        self.rng.fill_bytes(&mut token);
+        self.rng
+            .try_fill_bytes(&mut token)
+            .map_err(|_| ServerError::Entropy)?;
         self.storage
             .store_token(Session::new(token, expires_at))
             .map_err(ServerError::Storage)?;

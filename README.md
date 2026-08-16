@@ -8,11 +8,13 @@ specific MCU, runtime, transport, clock, or storage backend.
 The current milestone provides:
 
 - PKCE S256 creation and constant-time verification;
+- 128-bit authorization-state generation and constant-time response binding;
 - fixed-capacity authorization codes, client identifiers, grants, and tokens;
 - generic client and server state machines;
 - injected cryptographic entropy and clock traits;
 - separate client/server storage contracts; and
 - atomic, single-use authorization-code semantics.
+- fragmented `embedded-io-async` framing and dual-role orchestration.
 
 This is a protocol library, not a complete authorization product. User consent,
 HTTP/CoAP parsing, TLS, token signatures, scopes, refresh tokens, and hardware
@@ -40,6 +42,7 @@ All production dependencies disable default features:
 [dependencies]
 base64ct = { version = "1.8.0", default-features = false }
 embedded-storage = { version = "0.3.1", default-features = false }
+embedded-io-async = { version = "0.7.0", default-features = false }
 rand_core = { version = "0.6.4", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 subtle = { version = "2.6.1", default-features = false }

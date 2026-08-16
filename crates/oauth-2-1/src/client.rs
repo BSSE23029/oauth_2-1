@@ -4,14 +4,47 @@
 //! flow consumes verifier state. HTTP redirects and user interaction are non-goals.
 
 use rand_core::{CryptoRng, RngCore};
+use subtle::ConstantTimeEq;
 
-use crate::{ClientStorage, Clock, PkceChallenge, PkceEngine, PkceVerifier, Session, Token};
+use crate::{
+    AuthorizationState, ClientStorage, Clock, PkceChallenge, PkceEngine, PkceVerifier, Session,
+    Token,
+};
 
 /// Errors produced while persisting or calculating client session state.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ClientError<E> {
+    Entropy,
     ClockOverflow,
     Storage(E),
+}
+
+/// Public values emitted when a client starts one authorization flow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AuthorizationStart {
+    challenge: PkceChallenge,
+    state: AuthorizationState,
+}
+
+impl AuthorizationStart {
+    /// Inputs: shared start-result access. Outputs: exact S256 challenge.
+    /// Logic: returns a borrow of public request material.
+    #[must_use]
+    pub const fn challenge(&self) -> &PkceChallenge {
+        &self.challenge
+    }
+
+    /// Inputs: shared start-result access. Outputs: exact anti-forgery state nonce.
+    /// Logic: returns public request material that the server must echo unchanged.
+    #[must_use]
+    pub const fn state(&self) -> &AuthorizationState {
+        &self.state
+    }
+}
+
+struct PendingAuthorization {
+    verifier: PkceVerifier,
+    state: AuthorizationState,
 }
 
 /// Generic client role over injected entropy, time, and persistence.
@@ -20,7 +53,7 @@ pub struct Client<'a, R, C, S> {
     rng: R,
     clock: C,
     storage: S,
-    pending_verifier: Option<PkceVerifier>,
+    pending: Option<PendingAuthorization>,
 }
 
 impl<'a, R, C, S> Client<'a, R, C, S>
@@ -39,29 +72,69 @@ where
             rng,
             clock,
             storage,
-            pending_verifier: None,
+            pending: None,
         }
     }
 
     /// Inputs: exclusive client access and its cryptographic RNG.
-    /// Outputs: a fresh S256 challenge; replaces and clears any older verifier.
-    /// Logic: fills 32 bytes, derives PKCE values, clears entropy, and retains the verifier.
-    pub fn start_authorization(&mut self) -> PkceChallenge {
+    /// Outputs: fresh challenge/state values, or a hardware entropy failure.
+    /// Logic: clears old state, fills 48 bytes fallibly, derives PKCE, and retains secrets.
+    ///
+    /// # Errors
+    /// Returns `Entropy` when the injected cryptographic RNG reports a health failure.
+    pub fn start_authorization(&mut self) -> Result<AuthorizationStart, ClientError<S::Error>> {
+        self.discard_verifier();
         let mut entropy = [0_u8; 32];
-        self.rng.fill_bytes(&mut entropy);
+        self.rng
+            .try_fill_bytes(&mut entropy)
+            .map_err(|_| ClientError::Entropy)?;
+        let mut state = [0_u8; 16];
+        if self.rng.try_fill_bytes(&mut state).is_err() {
+            entropy.fill(0);
+            return Err(ClientError::Entropy);
+        }
         let (verifier, challenge) = PkceEngine::create(&entropy);
         entropy.fill(0);
-        if let Some(mut previous) = self.pending_verifier.replace(verifier) {
-            previous.fill(0);
-        }
-        challenge
+        self.pending = Some(PendingAuthorization { verifier, state });
+        Ok(AuthorizationStart { challenge, state })
     }
 
     /// Inputs: exclusive client access.
     /// Outputs: the pending verifier once, or `None` when no flow is active.
     /// Logic: removes verifier ownership so callers cannot accidentally reuse client state.
-    pub const fn take_verifier(&mut self) -> Option<PkceVerifier> {
-        self.pending_verifier.take()
+    pub fn take_verifier(&mut self) -> Option<PkceVerifier> {
+        self.pending.take().map(|mut pending| {
+            pending.state.fill(0);
+            pending.verifier
+        })
+    }
+
+    /// Inputs: exclusive client access and the state returned by the server.
+    /// Outputs: verifier only for a constant-time match; pending state is always consumed.
+    /// Logic: removes pending secrets, compares every state byte, and clears rejected material.
+    pub fn verify_state_and_take_verifier(
+        &mut self,
+        returned_state: &AuthorizationState,
+    ) -> Option<PkceVerifier> {
+        let mut pending = self.pending.take()?;
+        let matches = bool::from(pending.state.ct_eq(returned_state));
+        pending.state.fill(0);
+        if matches {
+            Some(pending.verifier)
+        } else {
+            pending.verifier.fill(0);
+            None
+        }
+    }
+
+    /// Inputs: exclusive client access.
+    /// Outputs: no value; any pending verifier bytes are overwritten and removed.
+    /// Logic: clears secret state when a flow is rejected or locally cancelled.
+    pub fn discard_verifier(&mut self) {
+        if let Some(mut pending) = self.pending.take() {
+            pending.verifier.fill(0);
+            pending.state.fill(0);
+        }
     }
 
     /// Inputs: exclusive client access, token bytes, and TTL seconds.
@@ -106,8 +179,9 @@ impl<R, C, S> Drop for Client<'_, R, C, S> {
     // Inputs: exclusive access during destruction. Outputs: verifier bytes overwritten.
     // Logic: clears retained secret material before fields leave scope.
     fn drop(&mut self) {
-        if let Some(verifier) = &mut self.pending_verifier {
-            verifier.fill(0);
+        if let Some(pending) = &mut self.pending {
+            pending.verifier.fill(0);
+            pending.state.fill(0);
         }
     }
 }

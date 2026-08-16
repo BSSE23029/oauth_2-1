@@ -68,12 +68,14 @@ fn server_rejects_unknown_clients_and_code_replay() {
     let (_, challenge) = PkceEngine::create(&[1; 32]);
     let mut server = Server::new(ZeroRng, ClockAt(10), Slots::default());
     assert_eq!(
-        server.authorize(AuthorizationRequest::new("unknown", "cb", challenge)),
+        server.authorize(AuthorizationRequest::new(
+            "unknown", "cb", challenge, [0; 16]
+        )),
         Err(ServerError::InvalidClient)
     );
 
     let code = server
-        .authorize(AuthorizationRequest::new("node", "cb", challenge))
+        .authorize(AuthorizationRequest::new("node", "cb", challenge, [0; 16]))
         .unwrap();
     let (verifier, _) = PkceEngine::create(&[1; 32]);
     assert!(server.exchange_code(&code, &verifier).is_ok());

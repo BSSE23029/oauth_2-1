@@ -6,8 +6,12 @@
 
 /// Maximum encoded client identifier length, in bytes, inclusive.
 pub const MAX_CLIENT_ID_LEN: usize = 64;
+/// Maximum redirect URI length, in UTF-8 bytes, inclusive.
+pub const MAX_REDIRECT_URI_LEN: usize = 128;
 /// Entropy-bearing authorization code bytes.
 pub type AuthorizationCode = [u8; 16];
+/// Client-generated anti-forgery nonce echoed in the authorization response.
+pub type AuthorizationState = [u8; 16];
 /// PKCE S256 verifier bytes after base64url encoding.
 pub type PkceVerifier = [u8; 43];
 /// PKCE S256 challenge bytes after base64url encoding.
@@ -53,24 +57,69 @@ impl ClientId {
     }
 }
 
+/// A validated, fixed-capacity redirect URI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RedirectUri {
+    bytes: [u8; MAX_REDIRECT_URI_LEN],
+    len: usize,
+}
+
+impl RedirectUri {
+    /// Inputs: a borrowed UTF-8 URI between 1 and 128 bytes inclusive.
+    /// Outputs: an owned URI, or `None` when the bound is violated.
+    /// Logic: copies only occupied bytes; URI syntax and registration are server policy.
+    #[must_use]
+    pub fn new(value: &str) -> Option<Self> {
+        if value.is_empty() || value.len() > MAX_REDIRECT_URI_LEN {
+            return None;
+        }
+        let mut bytes = [0_u8; MAX_REDIRECT_URI_LEN];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Some(Self {
+            bytes,
+            len: value.len(),
+        })
+    }
+
+    /// Inputs: shared access to a validated URI.
+    /// Outputs: its exact UTF-8 string without unused capacity.
+    /// Logic: relies on construction copying a complete `str`.
+    ///
+    /// # Panics
+    /// This cannot panic for values produced by `RedirectUri::new` because the
+    /// type exposes no mutation and construction preserves UTF-8.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len])
+            .expect("RedirectUri construction preserves UTF-8")
+    }
+}
+
 /// Borrowed inputs accepted by the authorization endpoint.
 #[derive(Clone, Copy)]
 pub struct AuthorizationRequest<'a> {
     pub(crate) client_id: &'a str,
     pub(crate) redirect_uri: &'a str,
     pub(crate) challenge: PkceChallenge,
+    pub(crate) state: AuthorizationState,
 }
 
 impl<'a> AuthorizationRequest<'a> {
-    /// Inputs: borrowed client/redirect identifiers and an S256 challenge.
+    /// Inputs: borrowed identifiers, S256 challenge, and anti-forgery state.
     /// Outputs: a zero-copy request valid for the lifetime of both strings.
     /// Logic: defers registration and length policy to `Server::authorize`.
     #[must_use]
-    pub const fn new(client_id: &'a str, redirect_uri: &'a str, challenge: PkceChallenge) -> Self {
+    pub const fn new(
+        client_id: &'a str,
+        redirect_uri: &'a str,
+        challenge: PkceChallenge,
+        state: AuthorizationState,
+    ) -> Self {
         Self {
             client_id,
             redirect_uri,
             challenge,
+            state,
         }
     }
 }

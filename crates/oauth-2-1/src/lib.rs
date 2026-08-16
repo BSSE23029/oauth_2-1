@@ -8,17 +8,30 @@
 
 mod client;
 mod domain;
+mod flow;
+mod message;
 mod pkce;
 mod server;
 mod storage;
 mod traits;
+mod wire;
 
-pub use client::{Client, ClientError};
+pub use client::{AuthorizationStart, Client, ClientError};
 pub use domain::{
-    AuthorizationCode, AuthorizationGrant, AuthorizationRequest, ClientId, PkceChallenge,
-    PkceVerifier, Session, Token, MAX_CLIENT_ID_LEN,
+    AuthorizationCode, AuthorizationGrant, AuthorizationRequest, AuthorizationState, ClientId,
+    PkceChallenge, PkceVerifier, RedirectUri, Session, Token, MAX_CLIENT_ID_LEN,
+    MAX_REDIRECT_URI_LEN,
+};
+pub use flow::{
+    begin_client_authorization, continue_client_authorization, finish_client_authorization,
+    serve_authorization, serve_token, ClientFlowError, ProtocolStatus, ServerFlowError,
+};
+pub use message::{
+    decode_authorization, decode_token_request, encode_authorization, encode_token_request,
+    AuthorizationMessage, MessageError, TokenRequestMessage, MAX_MESSAGE_SIZE,
 };
 pub use pkce::PkceEngine;
-pub use server::{Server, ServerError};
+pub use server::{Server, ServerError, ACCESS_TOKEN_TTL_SECONDS, AUTHORIZATION_CODE_TTL_SECONDS};
 pub use storage::{PersistentSessionSlot, SessionSlotError, SESSION_REGION_SIZE};
 pub use traits::{ClientStorage, Clock, ServerStorage};
+pub use wire::{read_frame, write_frame, Frame, WireError, WireKind, WIRE_VERSION};

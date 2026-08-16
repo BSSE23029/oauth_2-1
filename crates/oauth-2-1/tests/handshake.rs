@@ -102,8 +102,13 @@ fn client_and_server_complete_a_heap_free_pkce_handshake() {
     let mut client = Client::new(CLIENT_ID, DeterministicRng(0), clock, ClientSlot::default());
     let mut server = Server::new(DeterministicRng(64), clock, ServerSlots::default());
 
-    let challenge = client.start_authorization();
-    let request = AuthorizationRequest::new(CLIENT_ID, REDIRECT_URI, challenge);
+    let started = client.start_authorization().unwrap();
+    let request = AuthorizationRequest::new(
+        CLIENT_ID,
+        REDIRECT_URI,
+        *started.challenge(),
+        *started.state(),
+    );
     let code = server.authorize(request).expect("registered client");
     let verifier = client.take_verifier().expect("pending verifier");
     let token = server

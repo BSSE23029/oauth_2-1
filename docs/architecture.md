@@ -37,6 +37,7 @@ The production crate has no `alloc` dependency and uses exact arrays:
 | Value | Capacity | Reason |
 |---|---:|---|
 | Authorization code | 16 bytes | 128 bits of RNG output |
+| Authorization state | 16 bytes | response binding and request-forgery defense |
 | PKCE verifier | 43 bytes | unpadded base64url of 32 bytes |
 | PKCE challenge | 43 bytes | unpadded base64url of SHA-256 |
 | Access token | 32 bytes | 256 bits of RNG output |
@@ -53,16 +54,16 @@ assuming Rust domain layout is stable.
 ## Client state
 
 ```text
-Idle ── start_authorization(TRNG) ──> Verifier pending
+Idle ── start_authorization(TRNG) ──> Verifier + state pending
   ▲                                      │
-  └──── take_verifier() consumes it ─────┘
+  └── constant-time state check consumes both ──┘
 
 token + TTL ── checked clock addition ──> ClientStorage::save_session
 ```
 
-Starting a second authorization replaces and clears the previous verifier.
-Dropping the client clears a still-pending verifier. The returned verifier is
-owned by the caller, which must clear it after constructing the token request.
+Starting a second authorization clears the previous verifier and state. A
+response mismatch consumes and clears both values. Dropping the client clears
+still-pending secrets. Hardware RNG health failures return typed errors.
 
 ## Server state
 
@@ -83,6 +84,27 @@ Token exchange:
 
 Consumption occurs before validation. A failed, expired, or mismatched exchange
 therefore cannot replay the same code.
+
+## Async wire protocol
+
+Every message uses a four-byte frame header followed by a bounded payload:
+
+```text
++---------+----------+-----------------+-------------------+
+| version | kind     | length (u16 BE) | payload           |
+| 1 byte  | 1 byte   | 2 bytes         | 0..253 bytes      |
++---------+----------+-----------------+-------------------+
+```
+
+The async layer loops across partial reads and writes, detects EOF, rejects
+unknown versions/kinds and oversized payloads, and treats oversized input as a
+terminal stream error without draining it. Callers must close or reset such a
+stream. Frame payload capacity is overwritten when a frame is dropped.
+
+The authorization request carries bounded client/redirect strings, PKCE
+challenge, and 128-bit state. A successful authorization response echoes state
+beside the code. Token requests carry exact code/verifier arrays. Responses expose
+only stable status categories; local storage errors never cross the wire.
 
 ## Adapter invariants
 

@@ -44,11 +44,25 @@ impl ClientStorage for Slot {
 #[test]
 fn client_consumes_verifier_and_reports_expiry_overflow() {
     let mut client = Client::new("node", ZeroRng, ClockAt(u64::MAX), Slot);
-    client.start_authorization();
+    let started = client.start_authorization().unwrap();
+    assert_eq!(started.state(), &[0; 16]);
     assert!(client.take_verifier().is_some());
     assert!(client.take_verifier().is_none());
     assert_eq!(
         client.complete_authorization([7; 32], 1),
         Err(ClientError::ClockOverflow)
     );
+}
+
+#[test]
+fn client_rejects_mismatched_state_and_consumes_pending_secrets() {
+    let mut client = Client::new("node", ZeroRng, ClockAt(0), Slot);
+    let started = client.start_authorization().unwrap();
+    let mut wrong_state = *started.state();
+    wrong_state[0] ^= 1;
+
+    assert!(client
+        .verify_state_and_take_verifier(&wrong_state)
+        .is_none());
+    assert!(client.take_verifier().is_none());
 }
