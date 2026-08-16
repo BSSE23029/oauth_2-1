@@ -8,10 +8,12 @@
 
 mod backend;
 mod client;
+mod consent;
 mod domain;
 mod flow;
 mod message;
 mod pkce;
+mod scope;
 mod server;
 mod storage;
 mod traits;
@@ -19,6 +21,7 @@ mod wire;
 
 pub use backend::{FixedServerStorage, FixedStorageError};
 pub use client::{AuthorizationStart, Client, ClientError};
+pub use consent::{evaluate_consent, ConsentDecision, ConsentError, ConsentPolicy};
 pub use domain::{
     AuthorizationCode, AuthorizationGrant, AuthorizationRequest, AuthorizationState, ClientId,
     PkceChallenge, PkceVerifier, RedirectUri, Session, Token, TokenRecord, MAX_CLIENT_ID_LEN,
@@ -33,6 +36,7 @@ pub use message::{
     AuthorizationMessage, MessageError, TokenRequestMessage, MAX_MESSAGE_SIZE,
 };
 pub use pkce::PkceEngine;
+pub use scope::{ScopeError, ScopeSet, MAX_SCOPE_LEN};
 pub use server::{Server, ServerError, ACCESS_TOKEN_TTL_SECONDS, AUTHORIZATION_CODE_TTL_SECONDS};
 pub use storage::{PersistentSessionSlot, SessionSlotError, SESSION_REGION_SIZE};
 pub use traits::{ClientStorage, Clock, ServerStorage};
