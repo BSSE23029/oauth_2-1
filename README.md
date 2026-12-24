@@ -91,6 +91,8 @@ Messages carry credentials, so always run them inside an authenticated, encrypte
 - [Bare-metal integration](docs/bare-metal-integration.md)
 - [Which standards it follows, and how](docs/standards-profile.md)
 
+Built by [Mukarram Raza](https://razadev.pages.dev/), software engineer. See it with the rest of my [work](https://razadev.pages.dev/work/#p-oauth_2-1).
+
 ## License
 
 [MIT](LICENSE)
