@@ -3,6 +3,8 @@
   <img src=".github/banner-light.svg" alt="oauth-2-1: authorization for devices too small for a heap" width="100%">
 </picture></h1>
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25599212.svg)](https://doi.org/10.5281/zenodo.25599212)
+
 **OAuth 2.1-style authorization for microcontrollers: `no_std` Rust, no heap, no `unsafe`.**
 
 Most OAuth libraries expect an operating system, a heap and an HTTP stack. This one expects none of them. It is the protocol core for both sides, client and authorization server, in fixed memory you size at compile time. You bring the random source, clock, storage and secure channel.
