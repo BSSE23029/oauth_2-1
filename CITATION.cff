@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using this metadata."
+type: software
+title: "oauth-2-1"
+abstract: "An allocation-free OAuth 2.1 protocol core for no_std Rust, covering clients and authorization servers on constrained systems."
+authors:
+  - given-names: Muhammad
+    family-names: Mukarram
+    affiliation: "Information Technology University, Lahore"
+    orcid: "https://orcid.org/0009-0004-1955-8458"
+version: "0.1.0"
+date-released: "2026-12-24"
+license: MIT
+repository-code: "https://github.com/BSSE23029/oauth_2-1"
+keywords:
+  - "oauth"
+  - "rust"
+  - "no-std"
+  - "embedded systems"
